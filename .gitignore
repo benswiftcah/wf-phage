@@ -1,0 +1,5 @@
+work/
+output/
+.nextflow*
+*.pyc
+__pycache__/

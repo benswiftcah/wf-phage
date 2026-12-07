@@ -1,0 +1,68 @@
+{
+  "files": {
+    "workflow-report": {
+      "filepath": "wf-phage-report.html",
+      "title": "Workflow report",
+      "description": "Report for all samples.",
+      "mime-type": "text/html",
+      "optional": false,
+      "type": "aggregated"
+    },
+    "summary": {
+      "filepath": "wf-phage-summary.tsv",
+      "title": "Summary table",
+      "description": "One row per sample: reads, genome, structure, CheckV, PhageTerm, annotation counts.",
+      "mime-type": "text/tab-separated-values",
+      "optional": false,
+      "type": "aggregated"
+    },
+    "final-genome": {
+      "filepath": "{{ alias }}/final/{{ alias }}.final.fasta",
+      "title": "Final genome",
+      "description": "Polished genome reoriented to start at terL (when found).",
+      "mime-type": "text/x-fasta",
+      "optional": true,
+      "type": "per-sample"
+    },
+    "genbank": {
+      "filepath": "{{ alias }}/pharokka/{{ alias }}.gbk",
+      "title": "Annotated genome (GenBank)",
+      "description": "Pharokka annotation.",
+      "mime-type": "text/plain",
+      "optional": true,
+      "type": "per-sample"
+    },
+    "circularity": {
+      "filepath": "{{ alias }}/assembly/{{ alias }}.circularity.tsv",
+      "title": "Circularity / terminal repeats",
+      "description": "Flye circularity, DTR length and concatemer check per contig.",
+      "mime-type": "text/tab-separated-values",
+      "optional": true,
+      "type": "per-sample"
+    },
+    "checkv": {
+      "filepath": "{{ alias }}/checkv/checkv_out/quality_summary.tsv",
+      "title": "CheckV quality",
+      "description": "Completeness, contamination and quality tier.",
+      "mime-type": "text/tab-separated-values",
+      "optional": true,
+      "type": "per-sample"
+    },
+    "phageterm-report": {
+      "filepath": "{{ alias }}/phageterm/{{ alias }}_PhageTerm_report.pdf",
+      "title": "PhageTerm report",
+      "description": "Termini and packaging mode.",
+      "mime-type": "application/pdf",
+      "optional": true,
+      "type": "per-sample"
+    },
+    "nanoplot": {
+      "filepath": "{{ alias }}/nanoplot/{{ alias }}_NanoPlot-report.html",
+      "title": "NanoPlot read QC",
+      "description": "Raw read QC.",
+      "mime-type": "text/html",
+      "optional": true,
+      "type": "per-sample"
+    }
+  }
+}

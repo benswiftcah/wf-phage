@@ -1,0 +1,198 @@
+#!/usr/bin/env nextflow
+/*
+ * wf-phage: Nanopore bacteriophage isolate assembly, packaging and annotation
+ *
+ *   concatenate reads -> (optional host read removal) -> QC + filtering (chopper, NanoPlot)
+ *   -> subsample (Filtlong) -> Flye -> Racon (0-3 rounds) -> Medaka
+ *   -> circularity / terminal repeat / concatemer check
+ *   -> dnaapler (reorient to terL) -> PhageTerm (termini & packaging)
+ *   -> CheckV (completeness / quality) -> Pharokka (Phanotate + PHROGs/CARD/VFDB HMMER/MMseqs2)
+ *   -> HTML report
+ */
+nextflow.enable.dsl = 2
+
+include { CONCAT_READS; HOST_REMOVAL; READ_STATS as RAW_STATS; READ_STATS as FILT_STATS;
+          NANOPLOT; FILTER_READS; SUBSAMPLE_READS } from './modules/local/reads'
+include { FLYE; RACON_ROUND as RACON_1; RACON_ROUND as RACON_2; RACON_ROUND as RACON_3;
+          MEDAKA; CIRCULARITY; DNAAPLER } from './modules/local/assembly'
+include { PHAGETERM; CHECKV; PHAROKKA } from './modules/local/annotation'
+include { REPORT } from './modules/local/report'
+
+
+// ---------------------------------------------------------------- helpers
+def isFastq(f) { f.isFile() && f.name ==~ /.*\.(fastq|fq)(\.gz)?$/ }
+
+def listFastq(dir) {
+    def out = []
+    dir.eachFile { f -> if (isFastq(f)) out << f }
+    return out.sort { it.name }
+}
+
+def readSampleSheet(path) {
+    def f = file(path, checkIfExists: true)
+    def lines = f.readLines().findAll { it.trim() }
+    def header = lines[0].split(',')*.trim()
+    if (!('barcode' in header) || !('alias' in header)) {
+        error "Sample sheet must have 'barcode' and 'alias' columns (found: ${header})"
+    }
+    def bi = header.indexOf('barcode'), ai = header.indexOf('alias')
+    def m = [:]
+    lines.drop(1).each { l ->
+        def c = l.split(',', -1)*.trim()
+        m[c[bi]] = c[ai]
+    }
+    return m
+}
+
+// Returns a list of [sample_name, [fastq files]]
+def collectInputs() {
+    if (!params.fastq) error "Please provide --fastq (a FASTQ file, a folder of FASTQs, or a folder of barcode sub-folders)."
+    def input = file(params.fastq, checkIfExists: true)
+    def samples = []
+
+    if (input.isFile()) {
+        if (!isFastq(input)) error "--fastq file is not a FASTQ: ${input}"
+        samples << [params.sample ?: input.name.replaceAll(/\.(fastq|fq)(\.gz)?$/, ''), [input]]
+    } else {
+        def top = listFastq(input)
+        def subdirs = []
+        input.eachDir { d -> subdirs << d }
+        subdirs = subdirs.sort { it.name }
+        if (top) {
+            samples << [params.sample ?: input.name, top]
+        } else {
+            subdirs.each { d ->
+                if (d.name == 'unclassified' && !params.analyse_unclassified) return
+                def fq = listFastq(d)
+                if (fq) samples << [d.name, fq]
+            }
+        }
+    }
+    if (!samples) error "No FASTQ files found under ${params.fastq}"
+
+    if (params.sample_sheet) {
+        def sheet = readSampleSheet(params.sample_sheet)
+        def missing = sheet.keySet().findAll { bc -> !samples.find { it[0] == bc } }
+        if (missing) log.warn "Barcodes in sample sheet with no reads: ${missing.join(', ')}"
+        samples = samples.findAll { sheet.containsKey(it[0]) }.collect { [sheet[it[0]], it[1]] }
+        if (!samples) error "None of the barcodes in the sample sheet were found in ${params.fastq}"
+    }
+    if (params.sample && samples.size() > 1) {
+        samples = samples.findAll { it[0] == params.sample }
+        if (!samples) error "Sample '${params.sample}' not found in input"
+    }
+    return samples
+}
+
+
+// ---------------------------------------------------------------- workflow
+workflow {
+    if (params.help) {
+        log.info """
+        wf-phage v${workflow.manifest.version}
+        Example:
+          nextflow run ${workflow.manifest.name} --fastq fastq_pass/ \\
+             --checkv_db /dbs/checkv-db-v1.5 --pharokka_db /dbs/pharokka_db -profile standard
+        See README.md / nextflow_schema.json for all options.
+        """.stripIndent()
+        return
+    }
+
+    def samples = collectInputs()
+    log.info "wf-phage: ${samples.size()} sample(s): ${samples.collect { it[0] }.join(', ')}"
+    if (!params.checkv_db)   log.warn "No --checkv_db given: CheckV will be skipped."
+    if (!params.pharokka_db) log.warn "No --pharokka_db given: Pharokka annotation will be skipped."
+
+    reads_in = Channel.fromList(samples)
+
+    // 1. concatenate
+    raw = CONCAT_READS(reads_in).reads
+
+    // 2. optional host read removal
+    if (params.host_reference) {
+        raw = HOST_REMOVAL(raw, file(params.host_reference, checkIfExists: true)).reads
+    }
+
+    // 3. QC + filtering
+    raw_stats  = RAW_STATS(raw.map { s, r -> [s, r, 'raw'] })
+    nanoplot   = NANOPLOT(raw)
+    filtered   = FILTER_READS(raw).reads
+    filt_stats = FILT_STATS(filtered.map { s, r -> [s, r, 'filtered'] })
+
+    // 4. subsample for assembly
+    subsampled = SUBSAMPLE_READS(filtered).reads
+
+    // 5. assemble
+    FLYE(subsampled)
+    draft = FLYE.out.assembly
+
+    // 6. Racon rounds (0-3) then Medaka
+    def rounds = params.racon_rounds as int
+    if (rounds > 3) error "--racon_rounds must be between 0 and 3"
+    if (rounds >= 1) draft = RACON_1(draft.join(subsampled), 1).assembly
+    if (rounds >= 2) draft = RACON_2(draft.join(subsampled), 2).assembly
+    if (rounds >= 3) draft = RACON_3(draft.join(subsampled), 3).assembly
+
+    polished = MEDAKA(draft.join(subsampled)).assembly
+
+    // 7. circularity / DTR / concatemer check (uses Flye's assembly_info)
+    circ = CIRCULARITY(polished.join(FLYE.out.info))
+
+    // 8. reorient to terL
+    final_genome = DNAAPLER(polished).genome
+
+    // 9. termini + packaging (all filtered reads, not the subsample)
+    phageterm = params.run_phageterm \
+        ? PHAGETERM(final_genome.join(filtered)).summary
+        : Channel.empty()
+
+    // 10. CheckV
+    checkv = params.checkv_db \
+        ? CHECKV(final_genome, file(params.checkv_db, checkIfExists: true)).summary
+        : Channel.empty()
+
+    // 11. Pharokka (Phanotate gene calling + PHROG/CARD/VFDB searches; optional custom HMMs)
+    pharokka = params.pharokka_db \
+        ? PHAROKKA(final_genome,
+                   file(params.pharokka_db, checkIfExists: true),
+                   params.pharokka_custom_hmm ? file(params.pharokka_custom_hmm, checkIfExists: true) : file("${projectDir}/assets/NO_FILE")).tables
+        : Channel.empty()
+
+    // 12. report: gather every per-sample table into one folder for the report script
+    report_inputs = raw_stats.mix(filt_stats)
+        .mix(FLYE.out.info.map { s, f -> f })
+        .mix(circ.map { s, f -> f })
+        .mix(DNAAPLER.out.status.map { s, f -> f })
+        .mix(phageterm.map { s, f -> f })
+        .mix(checkv.map { s, f -> f })
+        .mix(pharokka.map { s, len, func, png -> [len, func, png] }.flatten())
+        .collect()
+
+    versions = CONCAT_READS.out.versions
+        .mix(NANOPLOT.out.versions, FILTER_READS.out.versions, SUBSAMPLE_READS.out.versions,
+             FLYE.out.versions, MEDAKA.out.versions, DNAAPLER.out.versions)
+        .mix(params.racon_rounds as int >= 1 ? RACON_1.out.versions : Channel.empty())
+        .mix(params.run_phageterm ? PHAGETERM.out.versions : Channel.empty())
+        .mix(params.checkv_db ? CHECKV.out.versions : Channel.empty())
+        .mix(params.pharokka_db ? PHAROKKA.out.versions : Channel.empty())
+        .map { f -> f.text }
+        .unique()
+        .collectFile(name: 'versions.txt', sort: true, newLine: false)
+
+    def p = params.findAll { k, v -> !(v instanceof Map) && !(k in ['help', 'version']) }
+    params_json = Channel.of(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(p)))
+        .collectFile(name: 'params.json')
+
+    REPORT(
+        report_inputs,
+        versions,
+        params_json,
+        Channel.of(samples.collect { it[0] }.join(','))
+    )
+}
+
+workflow.onComplete {
+    log.info(workflow.success
+        ? "wf-phage finished. Report: ${params.out_dir}/wf-phage-report.html"
+        : "wf-phage failed - see ${params.out_dir}/execution/ and .nextflow.log")
+}
