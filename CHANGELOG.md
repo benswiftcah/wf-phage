@@ -7,3 +7,8 @@
 - Raw read stats and NanoPlot now describe reads before host removal; host-removal read counts reported separately.
 - Default minimum read quality lowered from 10 to 7 (whole-read Q is lower than MinKNOW's trimmed Q; Filtlong already selects the best reads).
 - Report explains why an assembly failed and what to change.
+
+## v0.1.2
+- A failing sample (e.g. a near-empty barcode) no longer stops the whole run: per-sample steps retry once, then that sample is skipped and flagged in the report.
+- Racon keeps the unpolished draft instead of failing when no reads overlap it.
+- Report says which stage failed for each sample.

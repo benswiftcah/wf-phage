@@ -141,6 +141,13 @@ def failure_reason(d):
         else:
             msg += "Lower 'Minimum read length' or 'Minimum mean read quality' and re-run."
         return msg
+    if d.get("flye"):
+        n = len(d["flye"])
+        return (f"Flye assembled {n} contig(s), but a later step (polishing or reorientation) failed for this "
+                "sample, so it was skipped. See execution/trace.txt for the failed step - usually far too few reads.")
+    if n_filt is not None and n_filt < 1000:
+        return (f"Only {int(n_filt):,} reads after filtering - too few to assemble. This barcode may be empty or "
+                "contain only cross-talk reads from other barcodes.")
     return ("Flye produced no assembly. Coverage may be too low or too uneven - check the read stats and NanoPlot "
             "report; try Flye --meta mode or a different approximate genome size.")
 
@@ -162,7 +169,7 @@ def summarise(sample, d):
 
     status = "ok"
     if not circ:
-        status = "assembly failed"
+        status = "failed after assembly" if d.get("flye") else "assembly failed"
     elif len(circ) > 1:
         status = f"{len(circ)} contigs"
 

@@ -80,7 +80,14 @@ process RACON {
 
     script:
     """
-    racon -t ${task.cpus} ${reads} ${paf} draft.fasta > racon.fasta
+    # racon exits with an error when no reads overlap the draft (very low coverage);
+    # keep the unpolished draft in that case instead of failing the sample
+    if [ -s ${paf} ] && racon -t ${task.cpus} ${reads} ${paf} draft.fasta > racon.fasta 2> racon.log && [ -s racon.fasta ]; then
+        :
+    else
+        echo "WARNING: racon could not polish ${sample} (no read overlaps) - keeping unpolished draft" >&2
+        cp draft.fasta racon.fasta
+    fi
     # keep the original contig name only (racon appends LN/RC/XC tags)
     awk '/^>/{print \$1; next}{print}' racon.fasta > ${sample}.racon${round}.fasta
     printf 'Racon\\t%s\\n' "\$(racon --version | sed 's/^v//')" > versions.txt
