@@ -12,3 +12,8 @@
 - A failing sample (e.g. a near-empty barcode) no longer stops the whole run: per-sample steps retry once, then that sample is skipped and flagged in the report.
 - Racon keeps the unpolished draft instead of failing when no reads overlap it.
 - Report says which stage failed for each sample.
+
+## v0.1.3
+- Fix: genome maps were never drawn (wrong Pharokka plotting script name). Multi-contig samples now get a map per contig, with the largest shown in the report.
+- Fix: GC shown as a fraction (0.4) instead of a percentage.
+- Low-quality failure message no longer assumes Fast basecalling.

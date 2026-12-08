@@ -104,9 +104,20 @@ process PHAROKKA {
     """
     pharokka.py -i ${genome} -o pharokka -d ${db} -t ${task.cpus} -p ${sample} -l ${tag} \
         -g ${params.pharokka_gene_predictor} ${meta} ${hmm} -f
-    # circular genome map (non-fatal if plotting fails)
-    pharokka_plot.py -i ${genome} -n ${sample}_map -o pharokka -p ${sample} -t "${sample}" -f \
-        > pharokka/plot.log 2>&1 || true
+    # Genome maps (non-fatal if plotting fails; see pharokka/plot.log).
+    # Single contig: one map. Several contigs: one map per contig in pharokka/maps/,
+    # and the largest contig's map is shown in the report.
+    n=\$(grep -c '^>' ${genome})
+    if [ "\$n" -eq 1 ]; then
+        pharokka_plotter.py -i ${genome} -n ${sample}_map -o pharokka -p ${sample} -t "${sample}" -f \
+            > pharokka/plot.log 2>&1 || true
+    else
+        pharokka_multiplotter.py -g pharokka/${sample}.gbk -o pharokka/maps -t "${sample}" \
+            > pharokka/plot.log 2>&1 || true
+        largest=\$(awk '/^>/{if(id)print len"\t"id; id=substr(\$1,2); len=0; next}{len+=length(\$0)} END{print len"\t"id}' ${genome} \
+                   | sort -k1,1nr | head -1 | cut -f2)
+        [ -s "pharokka/maps/\${largest}.png" ] && cp "pharokka/maps/\${largest}.png" pharokka/${sample}_map.png
+    fi
     [ -f pharokka/${sample}_map.png ] || touch pharokka/${sample}_map.png
     printf 'Pharokka\\t%s\\n' "\$(pharokka.py --version 2>&1 | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+' | head -1)" > versions.txt
     """

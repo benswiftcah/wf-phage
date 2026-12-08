@@ -78,6 +78,14 @@ def fmt_f(x, d=1):
     return f"{v:.{d}f}" if v is not None else "–"
 
 
+def gc_pct(x):
+    """Pharokka writes GC as a fraction (0.42); show it as a percentage."""
+    v = num(x)
+    if v is None:
+        return None
+    return v * 100 if v <= 1 else v
+
+
 def first(rows):
     return rows[0] if rows else {}
 
@@ -136,8 +144,8 @@ def failure_reason(d):
         before = n_deh if n_deh is not None else n_raw
         msg = (f"Only {int(n_filt):,} of {int(before or 0):,} reads passed read filtering (minimum quality / length). ")
         if q_raw is not None and q_raw < 10:
-            msg += (f"Mean read quality is Q{q_raw:.1f}, which suggests Fast basecalling: lower 'Minimum mean read "
-                    "quality' (e.g. 7 or 0) and/or re-basecall the POD5 files with the HAC or SUP model.")
+            msg += (f"Mean read quality is only Q{q_raw:.1f}. Check the basecalling model; if it was HAC/SUP, the DNA "
+                    "itself may be basecalled poorly (e.g. modified bases) - sequence an amplified (MDA/PCR) copy.")
         else:
             msg += "Lower 'Minimum read length' or 'Minimum mean read quality' and re-run."
         return msg
@@ -257,7 +265,7 @@ def summary_section(summ):
             esc(s["n_contigs"]), fmt_int(s["genome_length"]), esc(s["flye_coverage"] or "–"),
             esc(s["flye_circular"] or "–"), fmt_int(s["terminal_repeat_bp"]),
             quality_badge(s["checkv_quality"]), fmt_f(s["checkv_completeness"]),
-            esc(s["cds"] if s["cds"] is not None else "–"), fmt_f(s["gc_percent"]), flag,
+            esc(s["cds"] if s["cds"] is not None else "–"), fmt_f(gc_pct(s["gc_percent"])), flag,
             short_termini(s["phageterm"]),
         ])
     return ('<section id="summary"><h2>Summary</h2><div class="scroll">'
@@ -335,13 +343,16 @@ def sample_section(sample, d, s):
         pk_len = d.get("pk_len") or []
         if pk_len:
             parts.append(table(["Contig", "Length", "GC %", "Code", "Coding density %"],
-                               [[esc(r.get("contig")), fmt_int(r.get("length")), fmt_f(r.get("gc_perc")),
+                               [[esc(r.get("contig")), fmt_int(r.get("length")), fmt_f(gc_pct(r.get("gc_perc"))),
                                  esc(r.get("transl_table")), fmt_f(r.get("cds_coding_density"))] for r in pk_len]))
         parts.append("</div><div class='map'>")
         if mp:
             with open(mp, "rb") as fh:
                 b64 = base64.b64encode(fh.read()).decode()
             parts.append(f'<img alt="genome map" src="data:image/png;base64,{b64}">')
+            if len(d.get("pk_len") or []) > 1:
+                parts.append("<p class='muted'>Largest contig shown; maps of every contig are in "
+                             f"<code>{esc(sample)}/pharokka/maps/</code>.</p>")
         else:
             parts.append("<p class='muted'>Genome map not available.</p>")
         parts.append("</div></div>")
