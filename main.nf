@@ -11,7 +11,7 @@
  */
 nextflow.enable.dsl = 2
 
-include { CONCAT_READS; HOST_REMOVAL; READ_STATS as RAW_STATS; READ_STATS as FILT_STATS;
+include { CONCAT_READS; HOST_REMOVAL; READ_STATS as RAW_STATS; READ_STATS as DEHOST_STATS; READ_STATS as FILT_STATS;
           NANOPLOT; FILTER_READS; SUBSAMPLE_READS } from './modules/local/reads'
 include { FLYE; RACON_ROUND as RACON_1; RACON_ROUND as RACON_2; RACON_ROUND as RACON_3;
           MEDAKA; CIRCULARITY; DNAAPLER } from './modules/local/assembly'
@@ -108,14 +108,17 @@ workflow {
     // 1. concatenate
     raw = CONCAT_READS(reads_in).reads
 
+    // QC on the reads exactly as they came off the sequencer
+    raw_stats = RAW_STATS(raw.map { s, r -> [s, r, 'raw'] })
+    nanoplot  = NANOPLOT(raw)
+
     // 2. optional host read removal
     if (params.host_reference) {
         raw = HOST_REMOVAL(raw, file(params.host_reference, checkIfExists: true)).reads
+        raw_stats = raw_stats.mix(DEHOST_STATS(raw.map { s, r -> [s, r, 'dehosted'] }))
     }
 
-    // 3. QC + filtering
-    raw_stats  = RAW_STATS(raw.map { s, r -> [s, r, 'raw'] })
-    nanoplot   = NANOPLOT(raw)
+    // 3. filtering
     filtered   = FILTER_READS(raw).reads
     filt_stats = FILT_STATS(filtered.map { s, r -> [s, r, 'filtered'] })
 

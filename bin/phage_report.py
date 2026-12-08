@@ -15,6 +15,7 @@ import os
 SUFFIXES = {
     "raw_stats": ".raw.readstats.tsv",
     "filt_stats": ".filtered.readstats.tsv",
+    "dehost_stats": ".dehosted.readstats.tsv",
     "flye": ".flye_info.tsv",
     "circ": ".circularity.tsv",
     "reorient": ".reorientation.tsv",
@@ -119,6 +120,29 @@ def func_count(rows, name):
                 tot += v
                 found = True
     return int(tot) if found else None
+
+
+def failure_reason(d):
+    """Best guess at why Flye produced nothing, from the read stats."""
+    raw = first(d.get("raw_stats"))
+    deh = first(d.get("dehost_stats"))
+    filt = first(d.get("filt_stats"))
+    n_raw, n_deh, n_filt = num(raw.get("num_seqs")), num(deh.get("num_seqs")), num(filt.get("num_seqs"))
+    q_raw = num(raw.get("AvgQual"))
+    if n_deh is not None and n_raw and n_deh < 0.05 * n_raw:
+        return (f"Host removal kept only {int(n_deh):,} of {int(n_raw):,} reads - most reads map to the host "
+                "genome. Check the host FASTA is the propagation strain and that the prep is phage DNA.")
+    if n_filt is not None and n_filt < 50:
+        before = n_deh if n_deh is not None else n_raw
+        msg = (f"Only {int(n_filt):,} of {int(before or 0):,} reads passed read filtering (minimum quality / length). ")
+        if q_raw is not None and q_raw < 10:
+            msg += (f"Mean read quality is Q{q_raw:.1f}, which suggests Fast basecalling: lower 'Minimum mean read "
+                    "quality' (e.g. 7 or 0) and/or re-basecall the POD5 files with the HAC or SUP model.")
+        else:
+            msg += "Lower 'Minimum read length' or 'Minimum mean read quality' and re-run."
+        return msg
+    return ("Flye produced no assembly. Coverage may be too low or too uneven - check the read stats and NanoPlot "
+            "report; try Flye --meta mode or a different approximate genome size.")
 
 
 # ----------------------------------------------------------------- summary
@@ -241,7 +265,7 @@ def sample_section(sample, d, s):
 
     # reads
     rr = []
-    for label, key in (("Raw", "raw_stats"), ("Filtered", "filt_stats")):
+    for label, key in (("Raw", "raw_stats"), ("After host removal", "dehost_stats"), ("Filtered", "filt_stats")):
         r = first(d.get(key))
         if r:
             rr.append([label, fmt_int(r.get("num_seqs")), fmt_mb(r.get("sum_len")), fmt_int(r.get("avg_len")),
@@ -268,9 +292,7 @@ def sample_section(sample, d, s):
         if warns:
             parts.append("<p class='muted'>CheckV warnings: " + esc("; ".join(sorted(set(warns)))) + "</p>")
     else:
-        parts.append("<p>" + badge("Assembly failed", "bad") +
-                     " Flye produced no assembly - usually too few reads after filtering. "
-                     "Check the read stats and NanoPlot report.</p>")
+        parts.append("<p>" + badge("Assembly failed", "bad") + " " + esc(failure_reason(d)) + "</p>")
 
     reo = first(d.get("reorient"))
     if reo:

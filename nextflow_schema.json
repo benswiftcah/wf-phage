@@ -78,10 +78,11 @@
         },
         "min_read_qual": {
           "type": "number",
-          "default": 10,
+          "default": 7,
           "minimum": 0,
           "title": "Minimum mean read quality",
-          "description": "Reads with a lower mean Phred quality are discarded."
+          "description": "Reads with a lower mean Phred quality (over the whole read) are discarded.",
+          "help_text": "Chopper scores the whole read, including the low-quality first ~60 bases that MinKNOW leaves out, so reads in fastq_pass can score below MinKNOW's pass threshold here. 7 is a safe default: Filtlong then picks the best reads for assembly anyway. Raise to 10+ only for SUP-basecalled data."
         },
         "headcrop": {
           "type": "integer",
