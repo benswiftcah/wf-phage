@@ -17,6 +17,7 @@ SUFFIXES = {
     "filt_stats": ".filtered.readstats.tsv",
     "dehost_stats": ".dehosted.readstats.tsv",
     "flye": ".flye_info.tsv",
+    "size_est": ".genome_size.tsv",
     "circ": ".circularity.tsv",
     "reorient": ".reorientation.tsv",
     "phageterm": ".phageterm_summary.tsv",
@@ -189,6 +190,7 @@ def summarise(sample, d):
         "filtered_bases": filt.get("sum_len"),
         "filtered_N50": filt.get("N50"),
         "filtered_mean_Q": filt.get("AvgQual"),
+        "measured_genome_size": first(d.get("size_est")).get("estimated_genome_size"),
         "n_contigs": len(circ) if circ else 0,
         "genome_length": main_contig.get("length"),
         "flye_coverage": main_contig.get("flye_coverage"),
@@ -287,6 +289,11 @@ def sample_section(sample, d, s):
                        fmt_int(r.get("N50")), fmt_int(r.get("max_len")), fmt_f(r.get("AvgQual"))])
     if rr:
         parts.append("<h3>Reads</h3>" + table(["Stage", "Reads", "Mb", "Mean length", "N50", "Longest", "Mean Q"], rr))
+
+    est = first(d.get("size_est"))
+    if est and num(est.get("estimated_genome_size")):
+        parts.append("<p><b>Measured genome size:</b> {} bp <span class='muted'>({})</span></p>".format(
+            fmt_int(est.get("estimated_genome_size")), esc(est.get("method"))))
 
     # contigs
     circ = d.get("circ") or []

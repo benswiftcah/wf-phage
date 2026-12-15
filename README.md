@@ -9,7 +9,8 @@ reads in, an annotated genome with its packaging mode out.
 | Host read removal (optional) | minimap2 + samtools | Give the propagation host's genome FASTA |
 | Read QC | NanoPlot, SeqKit | Raw and filtered read statistics |
 | Filtering | chopper | Min length / mean quality, optional trimming |
-| Subsampling | Filtlong | Best reads up to genome size × coverage (default 100 kb × 100) |
+| Genome size | Flye (quick probe) | Measures each genome from the reads, so you need not know the size in advance |
+| Subsampling | Filtlong | Best reads up to measured size × coverage (default 100×) |
 | Assembly | Flye 2.9.5 | `--nano-hq` by default; optional `--meta` |
 | Polishing | Racon (0–3 rounds) → Medaka 2.2.2 | Medaka model auto-detected from reads |
 | Structure | built-in check | Flye circular flag, direct terminal repeats, concatemer detection |

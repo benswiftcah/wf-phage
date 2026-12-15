@@ -162,10 +162,12 @@ process SUBSAMPLE_READS {
     path "versions.txt", emit: versions
 
     script:
-    // keep the best reads up to expected genome size x assembly_coverage bases
-    def target = (genome_size as long) * (params.assembly_coverage as long)
+    // keep the best reads up to expected genome size x assembly_coverage bases;
+    // a size of 0 means the size is unknown, so keep everything
+    def size = genome_size as long
+    def target = size > 0 ? "--target_bases ${size * (params.assembly_coverage as long)}" : ''
     """
-    filtlong --target_bases ${target} --min_length ${params.min_read_length} ${reads} \
+    filtlong ${target} --min_length ${params.min_read_length} ${reads} \
         | gzip -c > ${sample}.subsampled.fastq.gz
     printf 'Filtlong\\t%s\\n' "\$(filtlong --version | awk '{print \$NF}')" > versions.txt
     """

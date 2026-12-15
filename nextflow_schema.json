@@ -112,12 +112,11 @@
       "description": "Subsampling and Flye.",
       "properties": {
         "approx_genome_size": {
-          "type": "integer",
-          "default": 100000,
-          "minimum": 1000,
-          "title": "Approximate genome size (bp)",
-          "description": "Used with the coverage below to subsample reads before assembly.",
-          "help_text": "Phage preps often give thousands-fold coverage, which makes Flye produce fragmented or concatemeric assemblies. The best reads up to (size x coverage) bases are kept for assembly and polishing. Setting this far below the real genome size starves the assembler and leaves the genome in pieces, so err on the high side. For a mixed set of isolates, give each one its own size in the sample sheet's 'genome_size' column instead."
+          "type": "string",
+          "default": "auto",
+          "title": "Approximate genome size",
+          "description": "Leave as 'auto' to measure each genome from the reads. Or give a size, e.g. 170000 or 170k.",
+          "help_text": "'auto' runs a quick assembly of a small slice of the reads to see how long the genome is, then assembles properly at the target coverage below. That means you do not need to know the size in advance, and a set of isolates with different genome sizes each get the right depth. Give a number only when you already know the size and want to skip the measuring step; a per-sample 'genome_size' column in the sample sheet overrides both."
         },
         "assembly_coverage": {
           "type": "integer",
@@ -151,6 +150,22 @@
           "type": "string",
           "default": "",
           "title": "Extra Flye arguments",
+          "hidden": true
+        },
+        "size_probe_bases": {
+          "type": "integer",
+          "default": 50000000,
+          "minimum": 1000000,
+          "title": "Bases used to measure the genome",
+          "description": "How much sequence the quick measuring assembly uses. Only used when the size is 'auto'.",
+          "hidden": true
+        },
+        "min_plausible_genome": {
+          "type": "integer",
+          "default": 2000,
+          "minimum": 500,
+          "title": "Smallest believable genome (bp)",
+          "description": "A measured size below this is treated as a failed measurement, and all reads are used instead.",
           "hidden": true
         }
       }

@@ -13,7 +13,7 @@ nextflow.enable.dsl = 2
 
 include { CONCAT_READS; HOST_REMOVAL; READ_STATS as RAW_STATS; READ_STATS as DEHOST_STATS; READ_STATS as FILT_STATS;
           NANOPLOT; FILTER_READS; SUBSAMPLE_READS } from './modules/local/reads'
-include { FLYE; RACON_ROUND as RACON_1; RACON_ROUND as RACON_2; RACON_ROUND as RACON_3;
+include { ESTIMATE_GENOME_SIZE; FLYE; RACON_ROUND as RACON_1; RACON_ROUND as RACON_2; RACON_ROUND as RACON_3;
           MEDAKA; CIRCULARITY; DNAAPLER } from './modules/local/assembly'
 include { PHAGETERM; CHECKV; PHAROKKA } from './modules/local/annotation'
 include { REPORT } from './modules/local/report'
@@ -40,18 +40,29 @@ def readSampleSheet(path) {
     def m = [:]
     lines.drop(1).each { l ->
         def c = l.split(',', -1)*.trim()
-        def size = null
-        if (gi >= 0 && gi < c.size() && c[gi]) {
-            def v = c[gi].toLowerCase().replaceAll(/[, ]/, '')
-            def mult = v.endsWith('k') ? 1000 : (v.endsWith('m') ? 1000000 : 1)
-            if (mult > 1) v = v[0..-2]
-            if (!(v ==~ /\d+(\.\d+)?/)) error "Sample sheet: genome_size '${c[gi]}' for barcode ${c[bi]} is not a number (use e.g. 170000 or 170k)"
-            size = (v.toDouble() * mult) as long
-            if (size < 1000) error "Sample sheet: genome_size for barcode ${c[bi]} is below 1 kb"
-        }
+        def size = (gi >= 0 && gi < c.size())
+            ? parseSize(c[gi], "Sample sheet: genome_size for barcode ${c[bi]}")
+            : null
         m[c[bi]] = [alias: c[ai], size: size]
     }
     return m
+}
+
+
+// Parses a genome size written as 170000, 170k or 1.2m. Returns null for
+// 'auto' or blank, meaning "work it out from the reads".
+def parseSize(value, where) {
+    if (value == null) return null
+    def v = value.toString().trim().toLowerCase().replaceAll(/[, _]/, '')
+    if (v == '' || v == 'auto') return null
+    def mult = v.endsWith('k') ? 1000 : (v.endsWith('m') ? 1000000 : 1)
+    if (mult > 1) v = v[0..-2]
+    if (!(v ==~ /\d+(\.\d+)?/)) {
+        error "${where}: '${value}' is not a genome size. Use a number (170000), a short form (170k), or 'auto'."
+    }
+    def size = (v.toDouble() * mult) as long
+    if (size < 1000) error "${where}: '${value}' is below 1 kb."
+    return size
 }
 
 
@@ -106,8 +117,10 @@ def collectInputs() {
         samples = samples.findAll { it[0] == params.sample }
         if (!samples) error "Sample '${params.sample}' not found in input"
     }
-    // fall back to the global setting wherever the sheet gave no size
-    return samples.collect { [it[0], it[1], it[2] ?: (params.approx_genome_size as long)] }
+    // where the sheet gave no size, fall back to the global setting; a null
+    // size here means the workflow measures it from the reads
+    def global = parseSize(params.approx_genome_size, '--approx_genome_size')
+    return samples.collect { [it[0], it[1], it[2] ?: global] }
 }
 
 
@@ -133,11 +146,12 @@ workflow {
     if (!checkv_db)   log.warn "No --checkv_db given: CheckV will be skipped."
     if (!pharokka_db) log.warn "No --pharokka_db given: Pharokka annotation will be skipped."
 
-    def sizes = samples.collect { "${it[0]}=${it[2]}" }.join(', ')
-    log.info "Expected genome sizes: ${sizes}"
+    def sizes = samples.collect { "${it[0]}=${it[2] ?: 'measure from reads'}" }.join(', ')
+    log.info "Genome sizes: ${sizes}"
 
     reads_in = Channel.fromList(samples.collect { [it[0], it[1]] })
-    size_ch  = Channel.fromList(samples.collect { [it[0], it[2]] })
+    def given = samples.findAll { it[2] != null }.collect { [it[0], it[2]] }
+    def toMeasure = samples.findAll { it[2] == null }.collect { it[0] } as Set
 
     // 1. concatenate
     raw = CONCAT_READS(reads_in).reads
@@ -156,7 +170,17 @@ workflow {
     filtered   = FILTER_READS(raw).reads
     filt_stats = FILT_STATS(filtered.map { s, r -> [s, r, 'filtered'] })
 
-    // 4. subsample for assembly
+    // 4. work out how big each genome is, then subsample to the target coverage
+    size_given = Channel.fromList(given)
+    size_est   = toMeasure
+        ? ESTIMATE_GENOME_SIZE(filtered.filter { s, r -> s in toMeasure }).estimate
+              .map { s, f -> [s, f.text.readLines()[1].split('\t')[1] as long] }
+        : Channel.empty()
+    size_ch = size_given.mix(size_est)
+    size_ch.subscribe { s, n ->
+        log.info(n > 0 ? "${s}: using genome size ${n} bp" : "${s}: genome size unknown - assembling from all reads")
+    }
+
     subsampled = SUBSAMPLE_READS(filtered.join(size_ch)).reads
 
     // 5. assemble
@@ -197,6 +221,7 @@ workflow {
 
     // 12. report: gather every per-sample table into one folder for the report script
     report_inputs = raw_stats.mix(filt_stats)
+        .mix(toMeasure ? ESTIMATE_GENOME_SIZE.out.estimate.map { s, f -> f } : Channel.empty())
         .mix(FLYE.out.info.map { s, f -> f })
         .mix(circ.map { s, f -> f })
         .mix(DNAAPLER.out.status.map { s, f -> f })

@@ -208,3 +208,74 @@ process DNAAPLER {
     printf 'dnaapler\\tstub\\n' > versions.txt
     """
 }
+
+
+// Measures the genome from the reads themselves: a quick, cheap Flye assembly
+// of a small slice of the data, just to learn how big the thing is. The real
+// assembly then gets the right depth of coverage. Never fails a sample: if it
+// cannot tell, it reports 0 and the full read set is used.
+process ESTIMATE_GENOME_SIZE {
+    tag "$sample"
+    label 'flye'
+    cpus { Math.min(params.threads as int, Runtime.runtime.availableProcessors()) }
+    publishDir "${params.out_dir}/${sample}/assembly", mode: 'copy', pattern: "*.genome_size.tsv"
+
+    input:
+    tuple val(sample), path(reads)
+
+    output:
+    tuple val(sample), path("${sample}.genome_size.tsv"), emit: estimate
+    path "${sample}.size_probe.log"
+
+    script:
+    def probe = params.size_probe_bases as long
+    """
+    set +e
+    # a small slice is plenty to see how long the genome is
+    filtlong --target_bases ${probe} --min_length ${params.min_read_length} ${reads} \
+        | gzip -c > probe.fastq.gz 2>> ${sample}.size_probe.log
+    flye --${params.flye_read_type} probe.fastq.gz -o probe_out -t ${task.cpus} --meta \
+        >> ${sample}.size_probe.log 2>&1
+
+    est=0
+    method="could not estimate - all reads used"
+    if [ -s probe_out/assembly_info.txt ]; then
+        # Contigs of 1 kb or more only. In a phage prep the phage is the
+        # high-coverage thing, so anything under half the top coverage (usually
+        # host DNA) is left out of the estimate.
+        read -r total longest <<< "\$(awk 'NR>1 && \$2+0>=1000 {
+                n++; len[n]=\$2+0; cov[n]=\$3+0; if (cov[n]>mc) mc=cov[n]
+            } END {
+                thr = mc/2; s=0; L=0
+                for (i=1;i<=n;i++) if (cov[i] >= thr) { s+=len[i]; if (len[i]>L) L=len[i] }
+                print s+0, L+0
+            }' probe_out/assembly_info.txt)"
+        total=\${total:-0}; longest=\${longest:-0}
+        if [ "\$total" -gt 0 ]; then
+            est=\$total
+            method="probe assembly"
+            # one dominant contig is a better estimate than the sum plus debris
+            if [ \$(( longest * 100 / total )) -ge 90 ]; then
+                est=\$longest
+                method="probe assembly (longest contig)"
+            fi
+        fi
+    fi
+
+    # ignore an implausible estimate rather than starving the real assembly
+    if [ "\$est" -lt ${params.min_plausible_genome} ]; then
+        echo "Estimate \$est bp is below --min_plausible_genome ${params.min_plausible_genome}; using all reads instead" >> ${sample}.size_probe.log
+        est=0
+        method="could not estimate - all reads used"
+    fi
+
+    printf 'sample\\testimated_genome_size\\tmethod\\n%s\\t%s\\t%s\\n' "${sample}" "\$est" "\$method" > ${sample}.genome_size.tsv
+    exit 0
+    """
+
+    stub:
+    """
+    printf 'sample\\testimated_genome_size\\tmethod\\n${sample}\\t170000\\tprobe assembly (longest contig)\\n' > ${sample}.genome_size.tsv
+    touch ${sample}.size_probe.log
+    """
+}
