@@ -22,3 +22,9 @@
 - Database paths are now validated before the run starts: a wrong --checkv_db or --pharokka_db stops the workflow with a clear message instead of silently skipping that step.
 - Sample sheets accept an optional 'genome_size' column, so a set of isolates with different genome sizes each get their own subsampling target.
 - Genome-size help text warns that setting it too low fragments assemblies.
+
+## v0.2.0
+- Genome size is now measured from the reads by default ('auto'): a quick probe assembly of a small slice of each sample sets the subsampling target, so you no longer need to know the size before running, and isolates of different sizes each get the right coverage.
+- The measurement ignores sub-1 kb contigs and anything below half the top coverage, so host DNA does not inflate it; when it cannot tell, all reads are used and the report says so.
+- The measured size and the method used appear in the report and the summary table.
+- Genome sizes accept short forms (170k, 1.2m) wherever they are given.

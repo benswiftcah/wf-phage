@@ -72,7 +72,8 @@ or annotation can fail on a database-format mismatch.
 In EPI2ME Desktop, fill in:
 
 - **FASTQ**: the run's `fastq_pass` folder (each `barcodeXX` becomes a sample)
-- **Sample sheet** (optional): CSV with `barcode,alias`
+- **Sample sheet** (optional): CSV with `barcode,alias`, plus a `genome_size` column if you want to set sizes yourself
+- **Approximate genome size**: leave on `auto` unless you already know the size
 - **Host genome** (recommended): FASTA of the propagation strain
 - **CheckV database**: e.g. `~/phage_dbs/checkv-db-v1.5`
 - **Pharokka database**: `~/phage_dbs/pharokka_db`
@@ -80,7 +81,7 @@ In EPI2ME Desktop, fill in:
 Command line equivalent:
 
 ```bash
-nextflow run <owner>/wf-phage -r v0.1.0 \
+nextflow run <owner>/wf-phage -r v0.2.0 \
     --fastq fastq_pass/ --sample_sheet samples.csv --host_reference host.fasta \
     --checkv_db ~/phage_dbs/checkv-db-v1.5 --pharokka_db ~/phage_dbs/pharokka_db \
     --threads 8 --out_dir results
@@ -107,6 +108,22 @@ output/
     ├── checkv/                   # CheckV quality_summary etc.
     └── pharokka/                 # GenBank, GFF, function tables, genome map
 ```
+
+## Genome size
+
+Leave **Approximate genome size** on `auto`. The workflow assembles a small slice
+of each sample's reads just to see how long the genome is, then assembles properly
+at the target coverage. That matters because setting the size too low starves the
+assembler: a 50 kb setting leaves a 170 kb phage in a dozen pieces.
+
+The measurement ignores contigs under 1 kb and anything below half the top
+coverage, so host DNA carried through the prep does not inflate it. If it cannot
+tell (too few reads, no assembly), it says so in the report and uses every read
+instead. The figure it used appears in the report and in `wf-phage-summary.tsv`.
+
+Override it when you already know the size: put a number in that field for the
+whole run, or a `genome_size` column in the sample sheet for one phage at a time.
+Sizes accept short forms, so `170k` and `170000` are the same.
 
 ## Things to know
 
