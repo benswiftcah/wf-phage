@@ -1,3 +1,3 @@
-barcode,alias
-barcode01,phage_T7like
-barcode02,phage_Moraxella_1
+barcode,alias,genome_size
+barcode01,phage_T7like,170k
+barcode02,phage_Moraxella_1,45000

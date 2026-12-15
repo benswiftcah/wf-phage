@@ -17,3 +17,8 @@
 - Fix: genome maps were never drawn (wrong Pharokka plotting script name). Multi-contig samples now get a map per contig, with the largest shown in the report.
 - Fix: GC shown as a fraction (0.4) instead of a percentage.
 - Low-quality failure message no longer assumes Fast basecalling.
+
+## v0.1.4
+- Database paths are now validated before the run starts: a wrong --checkv_db or --pharokka_db stops the workflow with a clear message instead of silently skipping that step.
+- Sample sheets accept an optional 'genome_size' column, so a set of isolates with different genome sizes each get their own subsampling target.
+- Genome-size help text warns that setting it too low fragments assemblies.

@@ -48,7 +48,8 @@
           "type": "string",
           "format": "file-path",
           "title": "Sample sheet",
-          "description": "CSV with columns 'barcode' and 'alias'. Only listed barcodes are analysed and they are renamed to their alias."
+          "description": "CSV with columns 'barcode' and 'alias', and optionally 'genome_size'. Only listed barcodes are analysed and they are renamed to their alias.",
+          "help_text": "Add a 'genome_size' column to give each phage its own expected size (e.g. 170000 or 170k) when the isolates differ in size; it overrides 'Approximate genome size' for that sample. Example:\nbarcode,alias,genome_size\nbarcode01,phageA,170k\nbarcode02,phageB,45k"
         },
         "sample": {
           "type": "string",
@@ -116,7 +117,7 @@
           "minimum": 1000,
           "title": "Approximate genome size (bp)",
           "description": "Used with the coverage below to subsample reads before assembly.",
-          "help_text": "Phage preps often give thousands-fold coverage, which makes Flye produce fragmented or concatemeric assemblies. The best reads up to (size x coverage) bases are kept for assembly and polishing; PhageTerm still uses all filtered reads."
+          "help_text": "Phage preps often give thousands-fold coverage, which makes Flye produce fragmented or concatemeric assemblies. The best reads up to (size x coverage) bases are kept for assembly and polishing. Setting this far below the real genome size starves the assembler and leaves the genome in pieces, so err on the high side. For a mixed set of isolates, give each one its own size in the sample sheet's 'genome_size' column instead."
         },
         "assembly_coverage": {
           "type": "integer",

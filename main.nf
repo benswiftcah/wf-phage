@@ -36,15 +36,39 @@ def readSampleSheet(path) {
         error "Sample sheet must have 'barcode' and 'alias' columns (found: ${header})"
     }
     def bi = header.indexOf('barcode'), ai = header.indexOf('alias')
+    def gi = header.indexOf('genome_size')   // optional per-sample expected size
     def m = [:]
     lines.drop(1).each { l ->
         def c = l.split(',', -1)*.trim()
-        m[c[bi]] = c[ai]
+        def size = null
+        if (gi >= 0 && gi < c.size() && c[gi]) {
+            def v = c[gi].toLowerCase().replaceAll(/[, ]/, '')
+            def mult = v.endsWith('k') ? 1000 : (v.endsWith('m') ? 1000000 : 1)
+            if (mult > 1) v = v[0..-2]
+            if (!(v ==~ /\d+(\.\d+)?/)) error "Sample sheet: genome_size '${c[gi]}' for barcode ${c[bi]} is not a number (use e.g. 170000 or 170k)"
+            size = (v.toDouble() * mult) as long
+            if (size < 1000) error "Sample sheet: genome_size for barcode ${c[bi]} is below 1 kb"
+        }
+        m[c[bi]] = [alias: c[ai], size: size]
     }
     return m
 }
 
-// Returns a list of [sample_name, [fastq files]]
+
+// Checks a database folder really is the database it is meant to be, so a
+// wrong path fails loudly instead of silently skipping annotation.
+def checkDb(path, option, marker, what) {
+    def d = file(path, checkIfExists: true)
+    if (!d.isDirectory()) error "--${option} must be a folder, not a file: ${path}"
+    if (!file("${d}/${marker}").exists()) {
+        error """--${option} does not look like ${what}: ${path}
+  (expected to find '${marker}' inside it)
+  Point this option at the folder created by its installer."""
+    }
+    return d
+}
+
+// Returns a list of [sample_name, [fastq files], expected_genome_size]
 def collectInputs() {
     if (!params.fastq) error "Please provide --fastq (a FASTQ file, a folder of FASTQs, or a folder of barcode sub-folders)."
     def input = file(params.fastq, checkIfExists: true)
@@ -52,19 +76,19 @@ def collectInputs() {
 
     if (input.isFile()) {
         if (!isFastq(input)) error "--fastq file is not a FASTQ: ${input}"
-        samples << [params.sample ?: input.name.replaceAll(/\.(fastq|fq)(\.gz)?$/, ''), [input]]
+        samples << [params.sample ?: input.name.replaceAll(/\.(fastq|fq)(\.gz)?$/, ''), [input], null]
     } else {
         def top = listFastq(input)
         def subdirs = []
         input.eachDir { d -> subdirs << d }
         subdirs = subdirs.sort { it.name }
         if (top) {
-            samples << [params.sample ?: input.name, top]
+            samples << [params.sample ?: input.name, top, null]
         } else {
             subdirs.each { d ->
                 if (d.name == 'unclassified' && !params.analyse_unclassified) return
                 def fq = listFastq(d)
-                if (fq) samples << [d.name, fq]
+                if (fq) samples << [d.name, fq, null]
             }
         }
     }
@@ -74,14 +98,16 @@ def collectInputs() {
         def sheet = readSampleSheet(params.sample_sheet)
         def missing = sheet.keySet().findAll { bc -> !samples.find { it[0] == bc } }
         if (missing) log.warn "Barcodes in sample sheet with no reads: ${missing.join(', ')}"
-        samples = samples.findAll { sheet.containsKey(it[0]) }.collect { [sheet[it[0]], it[1]] }
+        samples = samples.findAll { sheet.containsKey(it[0]) }
+                         .collect { [sheet[it[0]].alias, it[1], sheet[it[0]].size] }
         if (!samples) error "None of the barcodes in the sample sheet were found in ${params.fastq}"
     }
     if (params.sample && samples.size() > 1) {
         samples = samples.findAll { it[0] == params.sample }
         if (!samples) error "Sample '${params.sample}' not found in input"
     }
-    return samples
+    // fall back to the global setting wherever the sheet gave no size
+    return samples.collect { [it[0], it[1], it[2] ?: (params.approx_genome_size as long)] }
 }
 
 
@@ -100,10 +126,18 @@ workflow {
 
     def samples = collectInputs()
     log.info "wf-phage: ${samples.size()} sample(s): ${samples.collect { it[0] }.join(', ')}"
-    if (!params.checkv_db)   log.warn "No --checkv_db given: CheckV will be skipped."
-    if (!params.pharokka_db) log.warn "No --pharokka_db given: Pharokka annotation will be skipped."
+    // Fail early and clearly on a wrong database path (a mistyped path used to
+    // skip annotation silently and the report just showed empty columns).
+    def checkv_db   = params.checkv_db   ? checkDb(params.checkv_db,   'checkv_db',   'genome_db',          'the CheckV database')   : null
+    def pharokka_db = params.pharokka_db ? checkDb(params.pharokka_db, 'pharokka_db', 'phrog_annot_v4.tsv', 'the Pharokka database') : null
+    if (!checkv_db)   log.warn "No --checkv_db given: CheckV will be skipped."
+    if (!pharokka_db) log.warn "No --pharokka_db given: Pharokka annotation will be skipped."
 
-    reads_in = Channel.fromList(samples)
+    def sizes = samples.collect { "${it[0]}=${it[2]}" }.join(', ')
+    log.info "Expected genome sizes: ${sizes}"
+
+    reads_in = Channel.fromList(samples.collect { [it[0], it[1]] })
+    size_ch  = Channel.fromList(samples.collect { [it[0], it[2]] })
 
     // 1. concatenate
     raw = CONCAT_READS(reads_in).reads
@@ -123,7 +157,7 @@ workflow {
     filt_stats = FILT_STATS(filtered.map { s, r -> [s, r, 'filtered'] })
 
     // 4. subsample for assembly
-    subsampled = SUBSAMPLE_READS(filtered).reads
+    subsampled = SUBSAMPLE_READS(filtered.join(size_ch)).reads
 
     // 5. assemble
     FLYE(subsampled)
@@ -150,14 +184,14 @@ workflow {
         : Channel.empty()
 
     // 10. CheckV
-    checkv = params.checkv_db \
-        ? CHECKV(final_genome, file(params.checkv_db, checkIfExists: true)).summary
+    checkv = checkv_db \
+        ? CHECKV(final_genome, checkv_db).summary
         : Channel.empty()
 
     // 11. Pharokka (Phanotate gene calling + PHROG/CARD/VFDB searches; optional custom HMMs)
-    pharokka = params.pharokka_db \
+    pharokka = pharokka_db \
         ? PHAROKKA(final_genome,
-                   file(params.pharokka_db, checkIfExists: true),
+                   pharokka_db,
                    params.pharokka_custom_hmm ? file(params.pharokka_custom_hmm, checkIfExists: true) : file("${projectDir}/assets/NO_FILE")).tables
         : Channel.empty()
 

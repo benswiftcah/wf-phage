@@ -155,15 +155,15 @@ process SUBSAMPLE_READS {
     cpus 1
 
     input:
-    tuple val(sample), path(reads)
+    tuple val(sample), path(reads), val(genome_size)
 
     output:
     tuple val(sample), path("${sample}.subsampled.fastq.gz"), emit: reads
     path "versions.txt", emit: versions
 
     script:
-    // keep the best reads up to approx_genome_size x assembly_coverage bases
-    def target = (params.approx_genome_size as long) * (params.assembly_coverage as long)
+    // keep the best reads up to expected genome size x assembly_coverage bases
+    def target = (genome_size as long) * (params.assembly_coverage as long)
     """
     filtlong --target_bases ${target} --min_length ${params.min_read_length} ${reads} \
         | gzip -c > ${sample}.subsampled.fastq.gz
