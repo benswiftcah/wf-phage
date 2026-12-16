@@ -32,3 +32,7 @@
 ## v0.2.1
 - Fix: the genome-size probe called filtlong inside the Flye container, which does not contain it, so the measurement failed for every sample and all reads were used. The probe now subsets reads with gzip and awk only.
 - The report now says when a genome size could not be measured, instead of leaving the line out.
+
+## v0.2.2
+- Fix: Pharokka failed on several samples with "ValueError: Duplicate key". Pharokka 1.9.1 builds protein ids by concatenating the contig name and the gene number with no separator, so contig_1 + gene 48 collides with contig_14 + gene 8. Flye contig numbers are now zero-padded to a fixed width, which makes the collision impossible; the assembly and the Flye info table are renamed together.
+- The genome-size probe log is now published to the output folder so a failed measurement can be diagnosed.

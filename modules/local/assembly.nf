@@ -23,11 +23,37 @@ process FLYE {
     def gsize = params.flye_genome_size ? "--genome-size ${params.flye_genome_size}" : ''
     """
     flye --${params.flye_read_type} ${reads} -o flye_out -t ${task.cpus} ${meta} ${gsize} ${params.flye_extra_args}
-    cp flye_out/assembly.fasta    ${sample}.flye.fasta
     cp flye_out/assembly_graph.gfa ${sample}.flye.gfa
     cp flye_out/flye.log          ${sample}.flye.log
-    awk -v s=${sample} 'BEGIN{OFS="\\t"} NR==1{sub(/^#/,""); print "sample",\$0; next}{print s,\$0}' \
-        flye_out/assembly_info.txt > ${sample}.flye_info.tsv
+
+    # Pad contig numbers to a fixed width (contig_1 -> contig_0001). Pharokka 1.9.1
+    # builds protein ids by gluing the contig name straight onto the gene number, so
+    # contig_1 + gene 48 and contig_14 + gene 8 both come out as "contig_148" and it
+    # dies on the duplicate. Equal-length names make that collision impossible.
+    # Done to the assembly and the info table together so they stay matched.
+    width=\$(awk '/^>/ { n = \$1; sub(/^>[A-Za-z]*_?/, "", n); if (n ~ /^[0-9]+\$/ && length(n) > w) w = length(n) } END { print (w > 4 ? w : 4) }' flye_out/assembly.fasta)
+    awk -v w="\$width" '
+        substr(\$0,1,1) == ">" {
+            name = substr(\$1, 2)
+            if (name ~ /^[A-Za-z]+_[0-9]+\$/) {
+                num = name; sub(/^[A-Za-z]+_/, "", num)
+                pre = name; sub(/[0-9]+\$/, "", pre)
+                printf(">%s%0" w "d\\n", pre, num); next
+            }
+            print; next
+        }
+        { print }' flye_out/assembly.fasta > ${sample}.flye.fasta
+
+    awk -v s=${sample} -v w="\$width" 'BEGIN{OFS="\\t"}
+        NR==1 { sub(/^#/,""); print "sample", \$0; next }
+        {
+            if (\$1 ~ /^[A-Za-z]+_[0-9]+\$/) {
+                num = \$1; sub(/^[A-Za-z]+_/, "", num)
+                pre = \$1; sub(/[0-9]+\$/, "", pre)
+                \$1 = sprintf("%s%0" w "d", pre, num)
+            }
+            print s, \$0
+        }' flye_out/assembly_info.txt > ${sample}.flye_info.tsv
     printf 'Flye\\t%s\\n' "\$(flye --version)" > versions.txt
     """
 
@@ -218,7 +244,8 @@ process ESTIMATE_GENOME_SIZE {
     tag "$sample"
     label 'flye'
     cpus { Math.min(params.threads as int, Runtime.runtime.availableProcessors()) }
-    publishDir "${params.out_dir}/${sample}/assembly", mode: 'copy', pattern: "*.genome_size.tsv"
+    publishDir "${params.out_dir}/${sample}/assembly", mode: 'copy',
+        saveAs: { f -> f == 'probe.fastq' ? null : f }
 
     input:
     tuple val(sample), path(reads)
