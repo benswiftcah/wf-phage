@@ -291,9 +291,15 @@ def sample_section(sample, d, s):
         parts.append("<h3>Reads</h3>" + table(["Stage", "Reads", "Mb", "Mean length", "N50", "Longest", "Mean Q"], rr))
 
     est = first(d.get("size_est"))
-    if est and num(est.get("estimated_genome_size")):
-        parts.append("<p><b>Measured genome size:</b> {} bp <span class='muted'>({})</span></p>".format(
-            fmt_int(est.get("estimated_genome_size")), esc(est.get("method"))))
+    if est:
+        size = num(est.get("estimated_genome_size"))
+        if size:
+            parts.append("<p><b>Measured genome size:</b> {} bp <span class='muted'>({})</span></p>".format(
+                fmt_int(est.get("estimated_genome_size")), esc(est.get("method"))))
+        else:
+            parts.append("<p>" + badge("genome size not measured", "warn") +
+                         " All reads were used for assembly. " + esc(est.get("method") or "") +
+                         " See <code>assembly/" + esc(sample) + ".size_probe.log</code>.</p>")
 
     # contigs
     circ = d.get("circ") or []

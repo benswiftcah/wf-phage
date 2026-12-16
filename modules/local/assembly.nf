@@ -231,10 +231,21 @@ process ESTIMATE_GENOME_SIZE {
     def probe = params.size_probe_bases as long
     """
     set +e
-    # a small slice is plenty to see how long the genome is
-    filtlong --target_bases ${probe} --min_length ${params.min_read_length} ${reads} \
-        | gzip -c > probe.fastq.gz 2>> ${sample}.size_probe.log
-    flye --${params.flye_read_type} probe.fastq.gz -o probe_out -t ${task.cpus} --meta \
+    # Take a slice of the reads, long ones first, using only gzip and awk: this
+    # runs in the Flye container, which has no read-filtering tools in it.
+    gzip -dc ${reads} | awk -v max=${probe} -v minlen=${params.min_read_length} '
+        NR % 4 == 1 { h = \$0 }
+        NR % 4 == 2 { s = \$0 }
+        NR % 4 == 3 { p = \$0 }
+        NR % 4 == 0 {
+            if (length(s) >= minlen) {
+                print h; print s; print p; print \$0
+                total += length(s)
+                if (total >= max) exit
+            }
+        }' > probe.fastq 2>> ${sample}.size_probe.log
+    echo "probe reads: \$(( \$(wc -l < probe.fastq) / 4 ))" >> ${sample}.size_probe.log
+    flye --${params.flye_read_type} probe.fastq -o probe_out -t ${task.cpus} --meta \
         >> ${sample}.size_probe.log 2>&1
 
     est=0

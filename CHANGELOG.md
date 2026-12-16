@@ -28,3 +28,7 @@
 - The measurement ignores sub-1 kb contigs and anything below half the top coverage, so host DNA does not inflate it; when it cannot tell, all reads are used and the report says so.
 - The measured size and the method used appear in the report and the summary table.
 - Genome sizes accept short forms (170k, 1.2m) wherever they are given.
+
+## v0.2.1
+- Fix: the genome-size probe called filtlong inside the Flye container, which does not contain it, so the measurement failed for every sample and all reads were used. The probe now subsets reads with gzip and awk only.
+- The report now says when a genome size could not be measured, instead of leaving the line out.
