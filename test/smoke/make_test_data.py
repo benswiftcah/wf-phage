@@ -11,8 +11,15 @@ Regenerate with:  python3 test/smoke/make_test_data.py
 import gzip
 import os
 import random
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# --out <dir> writes elsewhere, so CI can check the generator still runs
+# without touching the committed dataset.
+OUT = HERE
+if "--out" in sys.argv:
+    OUT = sys.argv[sys.argv.index("--out") + 1]
+    os.makedirs(OUT, exist_ok=True)
 SEED = 1234
 PHAGE_LEN = 12_000
 HOST_LEN = 20_000
@@ -107,9 +114,9 @@ def main():
     phage = build_genome(PHAGE_LEN)
     host = build_genome(HOST_LEN)
 
-    write_fasta(os.path.join(HERE, "host_reference.fasta"), [("host_chromosome", host)])
+    write_fasta(os.path.join(OUT, "host_reference.fasta"), [("host_chromosome", host)])
 
-    fq_dir = os.path.join(HERE, "fastq_pass")
+    fq_dir = os.path.join(OUT, "fastq_pass")
     for bc, host_frac in (("barcode01", 0.0), ("barcode02", 0.25)):
         d = os.path.join(fq_dir, bc)
         os.makedirs(d, exist_ok=True)
@@ -120,11 +127,11 @@ def main():
                 simulate_reads(fh, phage, COVERAGE // 2, True, f"{bc}_c{chunk}",
                                host=host, host_frac=host_frac)
 
-    with open(os.path.join(HERE, "sample_sheet.csv"), "w") as fh:
+    with open(os.path.join(OUT, "sample_sheet.csv"), "w") as fh:
         fh.write("barcode,alias\nbarcode01,smoke_clean\nbarcode02,smoke_hostmix\n")
 
     # what the assertions check against
-    with open(os.path.join(HERE, "expected.txt"), "w") as fh:
+    with open(os.path.join(OUT, "expected.txt"), "w") as fh:
         fh.write(f"phage_length\t{PHAGE_LEN}\n")
         fh.write(f"host_length\t{HOST_LEN}\n")
         fh.write("samples\tsmoke_clean,smoke_hostmix\n")

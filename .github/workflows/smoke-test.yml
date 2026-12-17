@@ -1,8 +1,3 @@
-# Runs the whole workflow on a tiny synthetic dataset with the REAL containers
-# and tools, then asserts on the output. This exists because stub runs only
-# check the plumbing: they substitute fake commands, so they cannot catch a tool
-# missing from a container, a tool that crashes on real input, or an assembly
-# that comes out the wrong length. Those have to be run for real.
 name: Smoke test
 
 on:
@@ -13,14 +8,16 @@ on:
 
 jobs:
   assembly:
-    name: Assembly (no databases)
+    name: Assembly (real tools, no databases)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
+        with:
+          distribution: temurin
+          java-version: '17'
 
       - name: Install Nextflow
         run: |
@@ -28,88 +25,82 @@ jobs:
           chmod +x nextflow
           sudo mv nextflow /usr/local/bin/
 
-      - name: Check the test data matches the generator
+      - name: Check the test-data generator still works
         run: |
-          python3 test/smoke/make_test_data.py
-          if ! git diff --quiet --exit-code test/smoke; then
-            echo "::error::test/smoke data differs from what make_test_data.py produces - regenerate and commit"
-            git diff --stat test/smoke
-            exit 1
-          fi
+          python3 test/smoke/make_test_data.py --out "$RUNNER_TEMP/regen"
+          python3 - "$RUNNER_TEMP/regen" <<'PY'
+          import glob, gzip, sys, os
+          d = sys.argv[1]
+          files = sorted(glob.glob(os.path.join(d, "fastq_pass", "*", "*.fastq.gz")))
+          assert len(files) == 4, f"expected 4 read files, got {len(files)}"
+          n = 0
+          for f in files:
+              with gzip.open(f, "rt") as fh:
+                  n += sum(1 for i, _ in enumerate(fh) if i % 4 == 0)
+          assert n > 300, f"only {n} reads generated"
+          print(f"generator OK: {len(files)} files, {n} reads")
+          PY
 
-      - name: Run the workflow
-        run: nextflow run . -profile smoke --out_dir results -ansi-log false
+      - name: Run the pipeline
+        run: nextflow run . -profile smoke -ansi-log false
 
-      - name: Check the results
-        run: python3 test/smoke/check_outputs.py results
+      - name: Check the outputs
+        run: python3 test/smoke/check_outputs.py output
 
-      - name: Show what the report says
-        if: always()
+      - name: Show the report on failure
+        if: failure()
         run: |
-          echo "### Smoke test summary" >> "$GITHUB_STEP_SUMMARY"
-          if [ -f results/wf-phage-summary.tsv ]; then
-            { echo '```'; cat results/wf-phage-summary.tsv | cut -f1-12; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "--- summary ---"; cat output/wf-phage-summary.tsv 2>/dev/null || true
+          echo "--- failed task logs ---"
+          find work -name .command.err -newermt '-2 hours' | while read f; do
+            if [ -s "$f" ]; then echo "== $f"; tail -40 "$f"; fi
+          done
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: smoke-output
           path: |
-            results/
+            output
             .nextflow.log
           retention-days: 7
 
-  annotation:
-    name: Annotation (with Pharokka database)
+  containers:
+    name: Containers provide the commands the pipeline runs
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
-
-      - name: Install Nextflow
+      # Every command and helper script the pipeline invokes inside a container.
+      # A missing or renamed one (e.g. pharokka_plot.py vs pharokka_plotter.py)
+      # is invisible to a stub run and only shows up hours into a real run.
+      - name: Check each container
         run: |
-          curl -fsSL https://github.com/nextflow-io/nextflow/releases/download/v25.04.6/nextflow-25.04.6-dist -o nextflow
-          chmod +x nextflow
-          sudo mv nextflow /usr/local/bin/
-
-      - name: Free up disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-          df -h /
-
-      - name: Cache the Pharokka database
-        id: pharokka-cache
-        uses: actions/cache@v4
-        with:
-          path: pharokka_db
-          key: pharokka-db-v1.9.1-1
-
-      - name: Install the Pharokka database
-        if: steps.pharokka-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p pharokka_db
-          docker run --rm -v "$PWD":/w -w /w \
-            quay.io/biocontainers/pharokka:1.9.1--pyhdfd78af_0 \
-            install_databases.py -o /w/pharokka_db
-          rm -f pharokka_db/*.tar.gz
-
-      - name: Run the workflow with annotation
-        run: |
-          nextflow run . -profile smoke --out_dir results -ansi-log false \
-            --pharokka_db "$PWD/pharokka_db"
-
-      - name: Check the results
-        run: python3 test/smoke/check_outputs.py results --expect-pharokka
-
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: annotation-output
-          path: |
-            results/
-            .nextflow.log
-          retention-days: 7
+          set -u
+          test/smoke/container_contract.py > contract.txt
+          cat contract.txt
+          fail=0
+          while read -r image cmds; do
+            echo "::group::$image"
+            if docker pull -q "$image" >/dev/null; then
+              for cmd in $cmds; do
+                if docker run --rm --entrypoint sh "$image" -c "command -v $cmd >/dev/null 2>&1"; then
+                  echo "  ok   $cmd"
+                else
+                  echo "::error::$image does not provide $cmd"
+                  echo "$image $cmd" >> failures.txt
+                fi
+              done
+            else
+              echo "::error::cannot pull $image"
+              echo "$image pull" >> failures.txt
+            fi
+            echo "::endgroup::"
+          done < contract.txt
+          if [ -s failures.txt ]; then
+            echo "A container is missing a command the pipeline calls:"
+            cat failures.txt
+            exit 1
+          fi
+          echo "All containers provide the commands the pipeline calls."

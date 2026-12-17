@@ -44,3 +44,7 @@
 - Added a smoke test: a tiny synthetic phage dataset (test/smoke) that runs the whole workflow with the real tools in a few minutes, plus assertions on the output (assembly length, measured genome size, contig naming, annotation).
 - Added GitHub Actions CI that runs that smoke test with real containers on every push, so a tool missing from a container or crashing on real input is caught before anyone runs real data. Stub runs only check the plumbing and cannot catch those.
 - Added a 'smoke' profile so the same check can be run locally as a pre-flight before committing to a long run.
+
+## v0.2.5
+- CI no longer demands the committed test data be byte-identical to a fresh run of the generator (gzip output is not reproducible across Python versions); it checks the generator still runs and produces sane reads instead.
+- Replaced the Pharokka-database CI job, which depended on a 1.5 GB Zenodo download that returns a corrupt file under CI, with a container contract check: every container is pulled and asserted to provide each command the pipeline calls inside it. That is the check that would have caught the pharokka_plotter.py naming bug.
