@@ -1,0 +1,3 @@
+phage_length	12000
+host_length	20000
+samples	smoke_clean,smoke_hostmix

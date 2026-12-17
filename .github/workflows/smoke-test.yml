@@ -1,0 +1,115 @@
+# Runs the whole workflow on a tiny synthetic dataset with the REAL containers
+# and tools, then asserts on the output. This exists because stub runs only
+# check the plumbing: they substitute fake commands, so they cannot catch a tool
+# missing from a container, a tool that crashes on real input, or an assembly
+# that comes out the wrong length. Those have to be run for real.
+name: Smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  assembly:
+    name: Assembly (no databases)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+
+      - name: Install Nextflow
+        run: |
+          curl -fsSL https://github.com/nextflow-io/nextflow/releases/download/v25.04.6/nextflow-25.04.6-dist -o nextflow
+          chmod +x nextflow
+          sudo mv nextflow /usr/local/bin/
+
+      - name: Check the test data matches the generator
+        run: |
+          python3 test/smoke/make_test_data.py
+          if ! git diff --quiet --exit-code test/smoke; then
+            echo "::error::test/smoke data differs from what make_test_data.py produces - regenerate and commit"
+            git diff --stat test/smoke
+            exit 1
+          fi
+
+      - name: Run the workflow
+        run: nextflow run . -profile smoke --out_dir results -ansi-log false
+
+      - name: Check the results
+        run: python3 test/smoke/check_outputs.py results
+
+      - name: Show what the report says
+        if: always()
+        run: |
+          echo "### Smoke test summary" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f results/wf-phage-summary.tsv ]; then
+            { echo '```'; cat results/wf-phage-summary.tsv | cut -f1-12; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: smoke-output
+          path: |
+            results/
+            .nextflow.log
+          retention-days: 7
+
+  annotation:
+    name: Annotation (with Pharokka database)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+
+      - name: Install Nextflow
+        run: |
+          curl -fsSL https://github.com/nextflow-io/nextflow/releases/download/v25.04.6/nextflow-25.04.6-dist -o nextflow
+          chmod +x nextflow
+          sudo mv nextflow /usr/local/bin/
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h /
+
+      - name: Cache the Pharokka database
+        id: pharokka-cache
+        uses: actions/cache@v4
+        with:
+          path: pharokka_db
+          key: pharokka-db-v1.9.1-1
+
+      - name: Install the Pharokka database
+        if: steps.pharokka-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p pharokka_db
+          docker run --rm -v "$PWD":/w -w /w \
+            quay.io/biocontainers/pharokka:1.9.1--pyhdfd78af_0 \
+            install_databases.py -o /w/pharokka_db
+          rm -f pharokka_db/*.tar.gz
+
+      - name: Run the workflow with annotation
+        run: |
+          nextflow run . -profile smoke --out_dir results -ansi-log false \
+            --pharokka_db "$PWD/pharokka_db"
+
+      - name: Check the results
+        run: python3 test/smoke/check_outputs.py results --expect-pharokka
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: annotation-output
+          path: |
+            results/
+            .nextflow.log
+          retention-days: 7

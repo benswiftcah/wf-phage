@@ -39,3 +39,8 @@
 
 ## v0.2.3
 - Fix: a low genome-size measurement starved the real assembly, because the measured size was used as a hard cap on reads. One sample was given 1.8% of its data and failed to assemble; another got 0.1%. Subsampling now never cuts a sample below min_assembly_bases (default 20 Mb), which is still over 100x for any phage.
+
+## v0.2.4
+- Added a smoke test: a tiny synthetic phage dataset (test/smoke) that runs the whole workflow with the real tools in a few minutes, plus assertions on the output (assembly length, measured genome size, contig naming, annotation).
+- Added GitHub Actions CI that runs that smoke test with real containers on every push, so a tool missing from a container or crashing on real input is caught before anyone runs real data. Stub runs only check the plumbing and cannot catch those.
+- Added a 'smoke' profile so the same check can be run locally as a pre-flight before committing to a long run.
