@@ -167,6 +167,14 @@
           "title": "Smallest believable genome (bp)",
           "description": "A measured size below this is treated as a failed measurement, and all reads are used instead.",
           "hidden": true
+        },
+        "min_assembly_bases": {
+          "type": "integer",
+          "default": 20000000,
+          "minimum": 1000000,
+          "title": "Minimum bases kept for assembly",
+          "description": "Subsampling never reduces a sample below this many bases, however small the measured genome.",
+          "help_text": "Subsampling only exists to stop runaway coverage fragmenting an assembly. If the genome measurement comes out too low - which happens when a sample is mostly host DNA or has little phage data - a strict coverage target would hand the assembler almost nothing. This floor prevents that. 20 Mb is over 100x for any phage-sized genome."
         }
       }
     },

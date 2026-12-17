@@ -36,3 +36,6 @@
 ## v0.2.2
 - Fix: Pharokka failed on several samples with "ValueError: Duplicate key". Pharokka 1.9.1 builds protein ids by concatenating the contig name and the gene number with no separator, so contig_1 + gene 48 collides with contig_14 + gene 8. Flye contig numbers are now zero-padded to a fixed width, which makes the collision impossible; the assembly and the Flye info table are renamed together.
 - The genome-size probe log is now published to the output folder so a failed measurement can be diagnosed.
+
+## v0.2.3
+- Fix: a low genome-size measurement starved the real assembly, because the measured size was used as a hard cap on reads. One sample was given 1.8% of its data and failed to assemble; another got 0.1%. Subsampling now never cuts a sample below min_assembly_bases (default 20 Mb), which is still over 100x for any phage.

@@ -162,10 +162,15 @@ process SUBSAMPLE_READS {
     path "versions.txt", emit: versions
 
     script:
-    // keep the best reads up to expected genome size x assembly_coverage bases;
-    // a size of 0 means the size is unknown, so keep everything
+    // Keep the best reads up to expected genome size x assembly_coverage bases.
+    // Subsampling exists only to stop runaway coverage fragmenting the assembly,
+    // so it must never cut below min_assembly_bases: a probe that underestimates
+    // the genome would otherwise starve the real assembly of reads. A size of 0
+    // means the size is unknown, so keep everything.
     def size = genome_size as long
-    def target = size > 0 ? "--target_bases ${size * (params.assembly_coverage as long)}" : ''
+    def floor = params.min_assembly_bases as long
+    def want = Math.max(size * (params.assembly_coverage as long), floor)
+    def target = size > 0 ? "--target_bases ${want}" : ''
     """
     filtlong ${target} --min_length ${params.min_read_length} ${reads} \
         | gzip -c > ${sample}.subsampled.fastq.gz
