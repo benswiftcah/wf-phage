@@ -1,5 +1,7 @@
 # wf-phage
 
+[![Smoke test](https://github.com/benswiftcah/wf-phage/actions/workflows/smoke-test.yml/badge.svg)](https://github.com/benswiftcah/wf-phage/actions/workflows/smoke-test.yml)
+
 Nanopore bacteriophage isolate analysis for EPI2ME Desktop (or the command line):
 reads in, an annotated genome with its packaging mode out.
 
@@ -124,6 +126,48 @@ instead. The figure it used appears in the report and in `wf-phage-summary.tsv`.
 Override it when you already know the size: put a number in that field for the
 whole run, or a `genome_size` column in the sample sheet for one phage at a time.
 Sizes accept short forms, so `170k` and `170000` are the same.
+
+## What is checked automatically
+
+Every push to this repository runs two checks on GitHub (the badge above shows
+the result). They exist because a Nextflow stub run only checks that the
+plumbing connects - it substitutes fake commands, so it cannot see a tool
+missing from a container, a tool crashing on real input, or an assembly coming
+out the wrong length. Those were the problems that kept surfacing hours into
+real runs.
+
+**Assembly** runs the whole workflow with the real tools on a small synthetic
+dataset (`test/smoke`): a 12,000 bp phage, a 20,000 bp host, and nanopore-like
+reads for two samples - one clean, one with 25% host contamination. It then
+asserts that
+
+- both samples appear in the report and neither assembly failed,
+- the genome size was measured from the reads and is sensible,
+- the longest contig is within 25% of the 12,000 bp it was built from,
+- host reads were removed rather than assembled into a second contig,
+- contig names are zero-padded (unpadded names make Pharokka 1.9.1 abort with
+  a duplicate protein id).
+
+**Containers** pulls every container the workflow uses and checks it provides
+each command the pipeline calls inside it. The image list is read from
+`nextflow.config`, so bumping a version cannot leave the check pointing at the
+old one.
+
+Not covered: Pharokka and CheckV annotation itself, because their databases are
+several GB and the Pharokka download is unreliable from GitHub's runners. The
+container check confirms the annotation commands exist and the contig-naming
+assertion covers the crash that annotation hit before; the annotation output
+columns in the report are still the thing to glance at after a real run.
+
+To run the same check yourself before a long run:
+
+```bash
+nextflow run . -profile smoke
+python3 test/smoke/check_outputs.py output
+```
+
+It takes a few minutes and needs Docker but no databases.
+
 
 ## Things to know
 
