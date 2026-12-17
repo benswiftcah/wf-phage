@@ -48,3 +48,6 @@
 ## v0.2.5
 - CI no longer demands the committed test data be byte-identical to a fresh run of the generator (gzip output is not reproducible across Python versions); it checks the generator still runs and produces sane reads instead.
 - Replaced the Pharokka-database CI job, which depended on a 1.5 GB Zenodo download that returns a corrupt file under CI, with a container contract check: every container is pulled and asserted to provide each command the pipeline calls inside it. That is the check that would have caught the pharokka_plotter.py naming bug.
+
+## v0.2.6
+- Corrected the container contract: the pipeline calls `phageterm` and `medaka_consensus`, not `PhageTerm.py` or `medaka` alone. Checked every entry against the process bodies.

@@ -18,12 +18,12 @@ COMMANDS = {
     "minimap2":  ["minimap2", "samtools"],
     "flye":      ["flye", "gzip", "awk"],
     "racon":     ["racon"],
-    "medaka":    ["medaka"],
+    "medaka":    ["medaka", "medaka_consensus"],
     "dnaapler":  ["dnaapler", "python3"],
     "python":    ["python3"],
-    "checkv":    ["checkv", "diamond"],
-    "pharokka":  ["pharokka.py", "pharokka_plotter.py", "pharokka_multiplotter.py"],
-    "phageterm": ["PhageTerm.py"],
+    "checkv":    ["checkv", "diamond", "cp"],
+    "pharokka":  ["pharokka.py", "pharokka_plotter.py", "pharokka_multiplotter.py", "cp"],
+    "phageterm": ["phageterm", "pip", "gzip"],
 }
 
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
