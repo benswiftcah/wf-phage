@@ -75,49 +75,73 @@ process COLLECT_GENOMES {
     """
 }
 
-process SIMILARITY {
+process SIMILARITY_BLAST {
     label 'blast'
     cpus { Math.min(params.threads as int, Runtime.runtime.availableProcessors()) }
-    publishDir "${params.out_dir}/similarity", mode: 'copy',
-        saveAs: { f -> f.startsWith('versions') ? null : f }
 
     input:
     path fasta
 
     output:
-    path "intergenomic_similarity.tsv", emit: matrix
-    path "genome_clusters.tsv",         emit: clusters
-    path "similarity_pairs.tsv"
+    path "blast.tsv", emit: hits
     path "versions.txt", emit: versions
 
     script:
     """
     n=\$(grep -c '^>' ${fasta} || true)
     if [ "\$n" -lt 2 ]; then
-        echo "fewer than two genomes - nothing to compare" > similarity_pairs.tsv
-        cp similarity_pairs.tsv intergenomic_similarity.tsv
-        cp similarity_pairs.tsv genome_clusters.tsv
+        : > blast.tsv
         printf 'BLAST\\tnot run\\n' > versions.txt
         exit 0
     fi
 
     makeblastdb -in ${fasta} -dbtype nucl -out db > /dev/null
 
-    # -max_target_seqs is deliberately large: every genome must be able to hit
-    # every other one, or pairs silently drop out of the matrix.
+    # -max_target_seqs must exceed the sample count, or pairs drop silently
     blastn -query ${fasta} -db db \\
         -outfmt '6 qseqid sseqid pident length nident qstart qend sstart send evalue bitscore' \\
         -evalue 1e-5 -word_size 11 -num_threads ${task.cpus} \\
         -max_target_seqs 10000 > blast.tsv
 
-    genome_similarity.py --fasta ${fasta} --blast blast.tsv \\
+    printf 'BLAST\\t%s\\n' "\$(blastn -version | head -n1 | awk '{print \$2}')" > versions.txt
+    """
+
+    stub:
+    """
+    : > blast.tsv
+    printf 'BLAST\\tstub\\n' > versions.txt
+    """
+}
+
+process SIMILARITY_STATS {
+    label 'python'
+    cpus 1
+    publishDir "${params.out_dir}/similarity", mode: 'copy'
+
+    input:
+    path fasta
+    path hits
+
+    output:
+    path "intergenomic_similarity.tsv", emit: matrix
+    path "genome_clusters.tsv",         emit: clusters
+    path "similarity_pairs.tsv"
+
+    script:
+    """
+    if [ ! -s ${hits} ]; then
+        echo "fewer than two genomes - nothing to compare" > similarity_pairs.tsv
+        cp similarity_pairs.tsv intergenomic_similarity.tsv
+        cp similarity_pairs.tsv genome_clusters.tsv
+        exit 0
+    fi
+
+    genome_similarity.py --fasta ${fasta} --blast ${hits} \\
         --matrix intergenomic_similarity.tsv \\
         --pairs similarity_pairs.tsv \\
         --clusters genome_clusters.tsv \\
         --species-threshold ${params.species_threshold} \\
         --genus-threshold ${params.genus_threshold}
-
-    printf 'BLAST\\t%s\\n' "\$(blastn -version | head -n1 | awk '{print \$2}')" > versions.txt
     """
 
     stub:
@@ -125,6 +149,5 @@ process SIMILARITY {
     printf 'stub\\n' > intergenomic_similarity.tsv
     printf 'stub\\n' > genome_clusters.tsv
     printf 'stub\\n' > similarity_pairs.tsv
-    printf 'BLAST\\tstub\\n' > versions.txt
     """
 }

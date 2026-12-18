@@ -47,6 +47,32 @@ def resolve(image):
         return image
     return f"{registry}/{image}"
 
+# Any process that calls a bin/ script needs an interpreter for it inside its
+# own container. Deriving that from the module source means a process moved to
+# a different container cannot silently lose its interpreter - which is exactly
+# how COVERAGE and SIMILARITY failed the first time they ran for real.
+def script_requirements():
+    import glob
+    need = {}
+    for path in glob.glob(os.path.join(root, "modules", "local", "*.nf")):
+        src = open(path).read()
+        for block in re.split(r"^process\s+\w+\s*\{", src, flags=re.M)[1:]:
+            m = re.search(r"label\s+'(\w+)'", block)
+            if not m:
+                continue
+            label = m.group(1)
+            body = block.split("stub:")[0]
+            if re.search(r"\b[\w.-]+\.py\b", body):
+                need.setdefault(label, set()).add("python3")
+    return need
+
+
+for label, cmds in script_requirements().items():
+    COMMANDS.setdefault(label, [])
+    for c in cmds:
+        if c not in COMMANDS[label]:
+            COMMANDS[label].append(c)
+
 seen, missing = {}, []
 for label, image in re.findall(r"withLabel:\s*(\w+)\s*\{\s*container\s*=\s*([^}]+?)\s*\}", config):
     image = image.strip().strip("'\"")

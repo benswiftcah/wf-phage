@@ -58,3 +58,7 @@
 - New: all-vs-all intergenomic similarity across the samples in a run (`similarity/`), VIRIDIC-style, with clustering at the ICTV species (95%) and genus (70%) thresholds. Turn off with `--run_similarity false`.
 - Two bugs found and fixed by the new known-answer tests before this code ever ran on real data: the similarity formula applied the factor of two twice, and sequence repeated within a genome was counted once per alignment, which let a pair score above what its two lengths allow.
 - Added `test/similarity/test_similarity.py`, run in CI, and extended the smoke-test assertions to cover the new outputs.
+
+## v0.3.1
+- Fixed the new coverage and similarity steps, which failed on their first real run: both called a Python script inside a container that has no Python. Each is now split so the tool runs in its own container and the analysis runs in the Python one, matching how the rest of the workflow already works.
+- The container contract now reads the module sources and requires an interpreter wherever a process calls a bin/ script, so moving a process to a different container cannot silently lose it again.

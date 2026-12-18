@@ -318,15 +318,40 @@ process ESTIMATE_GENOME_SIZE {
     """
 }
 
-process COVERAGE {
+process COVERAGE_DEPTH {
     tag "$sample"
     label 'minimap2'
     cpus { Math.min(params.threads as int, Runtime.runtime.availableProcessors()) }
+
+    input:
+    tuple val(sample), path(genome), path(reads)
+
+    output:
+    tuple val(sample), path("${sample}.depth.tsv"), emit: depth
+
+    script:
+    """
+    minimap2 -ax map-ont -t ${task.cpus} ${genome} ${reads} 2> /dev/null \\
+        | samtools sort -@ ${task.cpus} -o aln.bam -
+    samtools index aln.bam
+    samtools depth -a aln.bam > ${sample}.depth.tsv
+    """
+
+    stub:
+    """
+    printf 'contig_0001\\t1\\t100\\n' > ${sample}.depth.tsv
+    """
+}
+
+process COVERAGE_STATS {
+    tag "$sample"
+    label 'python'
+    cpus 1
     publishDir "${params.out_dir}/${sample}/coverage", mode: 'copy',
         saveAs: { f -> f.endsWith('.coverage_summary.tsv') ? null : f }
 
     input:
-    tuple val(sample), path(genome), path(reads)
+    tuple val(sample), path(depth)
 
     output:
     tuple val(sample), path("${sample}.coverage_windows.tsv"), emit: windows
@@ -334,12 +359,7 @@ process COVERAGE {
 
     script:
     """
-    minimap2 -ax map-ont -t ${task.cpus} ${genome} ${reads} 2> /dev/null \\
-        | samtools sort -@ ${task.cpus} -o aln.bam -
-    samtools index aln.bam
-    samtools depth -a aln.bam > depth.tsv
-
-    coverage_uniformity.py --depth depth.tsv --sample ${sample} \\
+    coverage_uniformity.py --depth ${depth} --sample ${sample} \\
         --window ${params.coverage_window} \\
         --out ${sample}.coverage_windows.tsv \\
         --summary ${sample}.coverage_summary.tsv
@@ -348,6 +368,7 @@ process COVERAGE {
     stub:
     """
     printf 'contig\\tstart\\tend\\tmean_depth\\tratio_to_median\\tflag\\n' > ${sample}.coverage_windows.tsv
-    printf '%s\\tcontig_0001\\t100\\t100.0\\t0\\tstub\\n' "${sample}" > ${sample}.coverage_summary.tsv
+    printf 'contig_0001\\t1\\t500\\t150\\t1.0\\tok\\n' >> ${sample}.coverage_windows.tsv
+    printf '%s\\tcontig_0001\\t150\\t100.0\\t0\\tstub\\n' "${sample}" > ${sample}.coverage_summary.tsv
     """
 }
