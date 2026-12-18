@@ -136,6 +136,8 @@ def main():
     except (ValueError, TypeError):
         pass
 
+    check_new_outputs(out, expected_samples, problems)
+
     if problems:
         print("FAILED")
         for p in problems:
@@ -150,6 +152,43 @@ def main():
               f"CheckV {r.get('checkv_quality') or '-'}, CDS {r.get('cds') or '-'}")
     return 0
 
+
+
+def check_new_outputs(out, samples, failures):
+    """The v0.3.0 additions: one genome per sample, and the depth check."""
+    genomes = os.path.join(out, "genomes", "all_genomes.fasta")
+    if not os.path.exists(genomes):
+        failures.append("genomes/all_genomes.fasta was not produced")
+        return
+    names = [l[1:].split()[0] for l in open(genomes) if l.startswith(">")]
+    if len(names) != len(samples):
+        failures.append(
+            f"all_genomes.fasta has {len(names)} record(s) for {len(samples)} sample(s): {names}")
+    for s in samples:
+        if s not in names:
+            failures.append(f"{s} is missing from all_genomes.fasta")
+    if len(set(names)) != len(names):
+        failures.append("all_genomes.fasta has duplicate record names")
+
+    # exactly one record per sample means one sequence, not a concatenation
+    seqs, cur = {}, None
+    for line in open(genomes):
+        if line.startswith(">"):
+            cur = line[1:].split()[0]; seqs[cur] = 0
+        elif cur:
+            seqs[cur] += len(line.strip())
+    for s, n in seqs.items():
+        if n < 1000:
+            failures.append(f"{s}: representative genome is only {n} bp")
+
+    for s in samples:
+        cov = os.path.join(out, s, "coverage", f"{s}.coverage_windows.tsv")
+        if not os.path.exists(cov):
+            failures.append(f"{s}: no coverage window table")
+            continue
+        rows = open(cov).read().splitlines()
+        if len(rows) < 2:
+            failures.append(f"{s}: coverage table is empty")
 
 if __name__ == "__main__":
     sys.exit(main())

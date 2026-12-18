@@ -51,3 +51,10 @@
 
 ## v0.2.6
 - Corrected the container contract: the pipeline calls `phageterm` and `medaka_consensus`, not `PhageTerm.py` or `medaka` alone. Checked every entry against the process bodies.
+
+## v0.3.0
+- New: `genomes/all_genomes.fasta` - the representative (longest) contig of every sample in one file, ready to share, submit or feed to another tool, plus `genomes/<sample>.fasta` individually.
+- New: read-depth uniformity across each final genome (`<sample>/coverage/`). A window at about twice the median depth is the signature of a repeat the assembler collapsed - the one failure mode a completeness estimate cannot see. Flat depth is reference-free evidence that the assembly is the whole genome at single copy.
+- New: all-vs-all intergenomic similarity across the samples in a run (`similarity/`), VIRIDIC-style, with clustering at the ICTV species (95%) and genus (70%) thresholds. Turn off with `--run_similarity false`.
+- Two bugs found and fixed by the new known-answer tests before this code ever ran on real data: the similarity formula applied the factor of two twice, and sequence repeated within a genome was counted once per alignment, which let a pair score above what its two lengths allow.
+- Added `test/similarity/test_similarity.py`, run in CI, and extended the smoke-test assertions to cover the new outputs.

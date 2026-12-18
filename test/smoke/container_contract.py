@@ -24,6 +24,7 @@ COMMANDS = {
     "checkv":    ["checkv", "diamond", "cp"],
     "pharokka":  ["pharokka.py", "pharokka_plotter.py", "pharokka_multiplotter.py", "cp"],
     "phageterm": ["phageterm", "pip", "gzip"],
+    "blast":     ["blastn", "makeblastdb"],
 }
 
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

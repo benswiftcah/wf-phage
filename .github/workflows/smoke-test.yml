@@ -41,6 +41,9 @@ jobs:
           print(f"generator OK: {len(files)} files, {n} reads")
           PY
 
+      - name: Unit tests for the similarity maths
+        run: python3 test/similarity/test_similarity.py
+
       - name: Run the pipeline
         run: nextflow run . -profile smoke -ansi-log false
 

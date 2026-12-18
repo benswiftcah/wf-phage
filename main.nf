@@ -14,9 +14,10 @@ nextflow.enable.dsl = 2
 include { CONCAT_READS; HOST_REMOVAL; READ_STATS as RAW_STATS; READ_STATS as DEHOST_STATS; READ_STATS as FILT_STATS;
           NANOPLOT; FILTER_READS; SUBSAMPLE_READS } from './modules/local/reads'
 include { ESTIMATE_GENOME_SIZE; FLYE; RACON_ROUND as RACON_1; RACON_ROUND as RACON_2; RACON_ROUND as RACON_3;
-          MEDAKA; CIRCULARITY; DNAAPLER } from './modules/local/assembly'
+          MEDAKA; CIRCULARITY; DNAAPLER; COVERAGE } from './modules/local/assembly'
 include { PHAGETERM; CHECKV; PHAROKKA } from './modules/local/annotation'
 include { REPORT } from './modules/local/report'
+include { REPRESENTATIVE; COLLECT_GENOMES; SIMILARITY } from './modules/local/compare'
 
 
 // ---------------------------------------------------------------- helpers
@@ -202,6 +203,18 @@ workflow {
     // 8. reorient to terL
     final_genome = DNAAPLER(polished).genome
 
+    // 8b. read depth across the final genome: flat depth is reference-free
+    //     evidence that nothing was collapsed, which completeness cannot show
+    coverage = COVERAGE(final_genome.join(filtered))
+
+    // 8c. one representative genome per sample, and all of them in one file
+    rep = REPRESENTATIVE(final_genome)
+    all_genomes = COLLECT_GENOMES(rep.genome.map { s, f -> f }.collect(),
+                                  rep.table.collect()).fasta
+
+    // 8d. all-vs-all intergenomic similarity across the run
+    similarity = params.run_similarity ? SIMILARITY(all_genomes).matrix : Channel.empty()
+
     // 9. termini + packaging (all filtered reads, not the subsample)
     phageterm = params.run_phageterm \
         ? PHAGETERM(final_genome.join(filtered)).summary
@@ -225,6 +238,8 @@ workflow {
         .mix(FLYE.out.info.map { s, f -> f })
         .mix(circ.map { s, f -> f })
         .mix(DNAAPLER.out.status.map { s, f -> f })
+        .mix(COVERAGE.out.summary)
+        .mix(params.run_similarity ? SIMILARITY.out.matrix : Channel.empty())
         .mix(phageterm.map { s, f -> f })
         .mix(checkv.map { s, f -> f })
         .mix(pharokka.map { s, len, func, png -> [len, func, png] }.flatten())
@@ -237,6 +252,7 @@ workflow {
         .mix(params.run_phageterm ? PHAGETERM.out.versions : Channel.empty())
         .mix(params.checkv_db ? CHECKV.out.versions : Channel.empty())
         .mix(params.pharokka_db ? PHAROKKA.out.versions : Channel.empty())
+        .mix(params.run_similarity ? SIMILARITY.out.versions : Channel.empty())
         .map { f -> f.text }
         .unique()
         .collectFile(name: 'versions.txt', sort: true, newLine: false)

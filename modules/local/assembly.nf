@@ -317,3 +317,37 @@ process ESTIMATE_GENOME_SIZE {
     touch ${sample}.size_probe.log
     """
 }
+
+process COVERAGE {
+    tag "$sample"
+    label 'minimap2'
+    cpus { Math.min(params.threads as int, Runtime.runtime.availableProcessors()) }
+    publishDir "${params.out_dir}/${sample}/coverage", mode: 'copy',
+        saveAs: { f -> f.endsWith('.coverage_summary.tsv') ? null : f }
+
+    input:
+    tuple val(sample), path(genome), path(reads)
+
+    output:
+    tuple val(sample), path("${sample}.coverage_windows.tsv"), emit: windows
+    path "${sample}.coverage_summary.tsv", emit: summary
+
+    script:
+    """
+    minimap2 -ax map-ont -t ${task.cpus} ${genome} ${reads} 2> /dev/null \\
+        | samtools sort -@ ${task.cpus} -o aln.bam -
+    samtools index aln.bam
+    samtools depth -a aln.bam > depth.tsv
+
+    coverage_uniformity.py --depth depth.tsv --sample ${sample} \\
+        --window ${params.coverage_window} \\
+        --out ${sample}.coverage_windows.tsv \\
+        --summary ${sample}.coverage_summary.tsv
+    """
+
+    stub:
+    """
+    printf 'contig\\tstart\\tend\\tmean_depth\\tratio_to_median\\tflag\\n' > ${sample}.coverage_windows.tsv
+    printf '%s\\tcontig_0001\\t100\\t100.0\\t0\\tstub\\n' "${sample}" > ${sample}.coverage_summary.tsv
+    """
+}
